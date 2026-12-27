@@ -20,7 +20,7 @@ import { removeBySelector } from './removals/selectors';
 import { removeByContentPattern, removeEyebrowLabel } from './removals/content-patterns';
 import { removeMetadataBlock } from './removals/metadata-block';
 import { getComputedStyle, countWords } from './utils';
-import { parseHTML, serializeHTML, decodeHTMLEntities, getClassName, classOrIdSelector, stripUnsafeElements } from './utils/dom';
+import { parseHTML, serializeHTML, decodeHTMLEntities, getClassName, classOrIdSelector, isDangerousUrl, stripUnsafeElements } from './utils/dom';
 
 interface StyleChange {
 	selector: string;
@@ -29,6 +29,10 @@ interface StyleChange {
 
 /** Keys from extractor variables that map to top-level DefuddleResponse fields */
 const STANDARD_VARIABLE_KEYS = new Set(['title', 'author', 'published', 'site', 'description', 'image', 'language']);
+
+function unquoteUrl(url: string): string {
+	return url.trim().replace(/^\\?["']+/, '').replace(/\\?["']+$/, '');
+}
 
 function imageStem(src: string): string {
 	try {
@@ -197,9 +201,9 @@ export class Defuddle {
 			const liveDoc = this.doc;
 			try {
 				const safeDoc = liveDoc.cloneNode(true) as Document;
-				this._stripUnsafeElements(safeDoc.body);
 				// So the selector below matches the DOM parseInternal prepares.
 				this._prepareImages(safeDoc.body);
+				this._stripUnsafeElements(safeDoc.body);
 				this.doc = safeDoc;
 				const bestMatch = this._findElementBySchemaText(this.doc.body, schemaText);
 				if (bestMatch) {
@@ -333,7 +337,7 @@ export class Defuddle {
 	 */
 	private _serializeFallbackBody(): string {
 		if (!this.doc.body) return '';
-		const safeBody = this.doc.body.cloneNode(true) as HTMLElement;
+		const safeBody = (this.doc.cloneNode(false) as Document).importNode(this.doc.body, true);
 		if (this.options.removeImages) {
 			this.removeImages(safeBody);
 		} else {
@@ -343,8 +347,9 @@ export class Defuddle {
 				this._recordError(error);
 			}
 		}
+		this.resolveRelativeUrls(safeBody);
 		this._stripUnsafeElements(safeBody);
-		return this.resolveContentUrls(serializeHTML(safeBody));
+		return serializeHTML(safeBody);
 	}
 
 	private _stripUnsafeElements(body: HTMLElement | null): boolean {
@@ -555,8 +560,26 @@ export class Defuddle {
 	/** Runs on a copy: these fixes would reload images on the caller's live page. */
 	private _prepareImages(body: Element | null): void {
 		if (!body) return;
+		this._convertImageObjects(body);
 		this._normalizeAttributes(body);
 		this._resolveNoscriptImages(body);
+	}
+
+	private _convertImageObjects(body: Element): void {
+		for (const object of body.querySelectorAll('object')) {
+			const type = object.getAttribute('type')?.trim() || '';
+			const src = unquoteUrl(object.getAttribute('data') || '');
+			if (!/^image\/[\w.+-]+\s*(?:;|$)/i.test(type) || !src || isDangerousUrl(src)) {
+				object.textContent = '';
+				continue;
+			}
+
+			const img = body.ownerDocument.createElement('img');
+			img.setAttribute('src', src);
+			const alt = object.getAttribute('aria-label') || object.getAttribute('title') || object.querySelector('img[alt]')?.getAttribute('alt');
+			if (alt) img.setAttribute('alt', alt);
+			object.replaceWith(img);
+		}
 	}
 
 	/**
@@ -1490,10 +1513,7 @@ export class Defuddle {
 		const resolve = (url: string): string => {
 			// Some pages ship escaped quoted hrefs like \"mailto:...\" in server templates.
 			// Normalize these before URL resolution.
-			const normalized = url
-				.trim()
-				.replace(/^\\?["']+/, '')
-				.replace(/\\?["']+$/, '');
+			const normalized = unquoteUrl(url);
 			// Fragment-only hrefs reference anchors within the same document — keep them relative.
 			if (normalized.startsWith('#')) return normalized;
 			try {
@@ -1728,19 +1748,6 @@ export class Defuddle {
 		}
 	}
 
-	/**
-	 * Resolve relative URLs in an HTML string
-	 */
-	private resolveContentUrls(html: string): string {
-		const baseUrl = this.options.url || this.doc.URL;
-		if (!baseUrl) return html;
-
-		const container = this.doc.createElement('div');
-		container.appendChild(parseHTML(this.doc, html));
-		this.resolveRelativeUrls(container);
-		return serializeHTML(container);
-	}
-
 	private _extractSchemaOrgData(doc: Document): any {
 		const schemaScripts = doc.querySelectorAll('script[type="application/ld+json"]');
 		const rawSchemaItems: any[] = [];
@@ -1864,13 +1871,16 @@ export class Defuddle {
 	 */
 	private _sanitizeExtractorHtml(html: string): string {
 		if (!html) return html;
-		const container = this.doc.createElement('div');
-		container.appendChild(parseHTML(this.doc, html));
+		const doc = this.doc.cloneNode(false) as Document;
+		const container = doc.createElement('div');
+		container.appendChild(parseHTML(doc, html));
 		if (this.options.removeImages) {
 			this.removeImages(container);
+		} else {
+			this._convertImageObjects(container);
 		}
-		this._stripUnsafeElements(container);
 		this.resolveRelativeUrls(container);
+		this._stripUnsafeElements(container);
 		standardizeExtractorOutput(container, this.debug);
 		return serializeHTML(container);
 	}
