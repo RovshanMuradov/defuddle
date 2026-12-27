@@ -3,7 +3,7 @@
  */
 
 import { isElement, isTextNode } from '../utils';
-import { transferContent, parseHTML, serializeHTML, isDangerousUrl } from '../utils/dom';
+import { transferContent, parseHTML, serializeHTML, isDangerousUrl, hasExtraFigureContent } from '../utils/dom';
 import { BLOCK_LEVEL_ELEMENTS } from '../constants';
 
 // Pre-compile regular expressions
@@ -218,7 +218,7 @@ export const imageRules = [
 
 				const images = findMainImages(el);
 				const caption = findCaption(el);
-				if (images.length === 0 || !caption || !hasMeaningfulCaption(caption)) {
+				if (images.length === 0 || !caption || !hasMeaningfulCaption(caption) || hasExtraFigureContent(el, caption)) {
 					return el;
 				}
 
