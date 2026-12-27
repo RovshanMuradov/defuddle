@@ -1016,7 +1016,7 @@ export function removeByContentPattern(mainContent: Element, debug: boolean, url
 	const boilerplateElements = mainContent.querySelectorAll('p, div, span, section');
 	for (const el of boilerplateElements) {
 		if (!el.parentNode) continue;
-		if (el.closest('pre, code')) continue;
+		if (el.closest('pre, code, td, th')) continue;
 		const text = el.textContent?.trim() || '';
 		const words = countWords(text);
 		if (words > 50 || words < 1) continue;
