@@ -1078,15 +1078,15 @@ export class YoutubeExtractor extends BaseExtractor {
 	private groupTranscriptSegments(segments: { start: number; text: string }[], chapters: TranscriptChapter[]): TranscriptSegment[] {
 		if (segments.length === 0) return [];
 
-		const hasSpeakerMarkers = segments.some(s => SPEAKER_MARKER.test(s.text));
-		const groups = hasSpeakerMarkers
+		const speakerStarts = new Set(segments.filter(s => SPEAKER_MARKER.test(s.text)).map(s => s.start));
+		const groups = speakerStarts.size
 			? this.groupBySpeaker(segments)
 			: this.groupBySentence(segments);
 
 		const result: TranscriptSegment[] = [];
 		for (const group of groups) {
 			const previous = result[result.length - 1];
-			if (previous && !group.speakerChange && !SENTENCE_END.test(previous.text)
+			if (previous && !group.speakerChange && !speakerStarts.has(group.start) && !SENTENCE_END.test(previous.text)
 				&& group.start - previous.start <= TURN_MERGE_MAX_SPAN_SECONDS) {
 				const sentence = group.text.match(FIRST_SENTENCE)?.[0];
 				if (sentence && !chapters.some(ch => ch.start > previous.start && ch.start <= group.start)) {
