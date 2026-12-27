@@ -370,6 +370,13 @@ export class RedditExtractor extends BaseExtractor {
 	private getPostContent(): string {
 		const textBodyEl = this.shredditPost?.querySelector('[slot="text-body"]');
 		const textBody = textBodyEl ? serializeHTML(textBodyEl) : '';
+		const gallery = this.shredditPost?.querySelectorAll('gallery-carousel figure img');
+		if (gallery?.length) {
+			return textBody + Array.from(gallery)
+				.filter(image => !textBodyEl?.contains(image))
+				.map(image => image.outerHTML).join('');
+		}
+
 		const mediaBody = this.shredditPost?.querySelector('#post-image')?.outerHTML || '';
 		
 		return textBody + mediaBody;
