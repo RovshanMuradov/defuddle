@@ -30,19 +30,18 @@ interface StyleChange {
 /** Keys from extractor variables that map to top-level DefuddleResponse fields */
 const STANDARD_VARIABLE_KEYS = new Set(['title', 'author', 'published', 'site', 'description', 'image', 'language']);
 
-const IMAGE_SIZE_WORD = /^(?:large|medium|small|thumb|thumbnail|full|original|scaled|\d+x\d+|\d+x|[wh]\d+|\d+[wh])$/;
-
-/** The image's file name without its extension and size words: `portrait-large.webp` → `portrait`. */
 function imageStem(src: string): string {
-	let path = src;
 	try {
 		const url = new URL(src, 'https://example.invalid');
-		// Image proxies such as Next.js /_next/image name the file in ?url=
-		const proxied = url.searchParams.get('url');
-		path = proxied ? new URL(proxied, url).pathname : url.pathname;
-	} catch {}
-	const name = (path.split('/').pop() || '').toLowerCase().replace(/\.[a-z0-9]+$/, '');
-	return name.split(/[-_.@]+/).filter(word => word && !IMAGE_SIZE_WORD.test(word)).join('-');
+		url.pathname = url.pathname.replace(/(?:[-_.@](?:large|medium|small|thumb|thumbnail|full|original|scaled|\d+x\d*|[wh]\d+|\d+[wh]))?\.(?:jpe?g|png|gif|webp|avif|svg)$/i, '');
+		for (const key of ['w', 'h', 'width', 'height']) {
+			const values = url.searchParams.getAll(key);
+			if (values.length === 1 && /^\d+$/.test(values[0])) url.searchParams.delete(key);
+		}
+		return url.href;
+	} catch {
+		return src;
+	}
 }
 
 export class Defuddle {
@@ -367,7 +366,7 @@ export class Defuddle {
 	private _deduplicateImages(body: Element): void {
 		for (const figure of body.querySelectorAll('figure')) {
 			const figImgs = Array.from(figure.querySelectorAll('img'))
-				.filter(img => !img.closest('noscript') && img.parentElement);
+				.filter(img => !img.closest('noscript') && img.closest('figure') === figure);
 			if (figImgs.length < 2) continue;
 
 			// A copy has the same file name apart from size words, and the same
@@ -422,6 +421,7 @@ export class Defuddle {
 			const otherSrc = other.getAttribute('src') || '';
 			if (!otherSrc || otherSrc.startsWith('data:')) continue;
 			if (otherSrc === src) continue; // legitimate repeat (same image twice)
+			if (imageStem(src) !== imageStem(otherSrc)) continue;
 
 			// Require true adjacency: only whitespace/wrapper markup between them.
 			if (!this._noVisibleContentBetween(img, other)) continue;
@@ -440,11 +440,9 @@ export class Defuddle {
 			if (!src || src.startsWith('data:')) continue;
 
 			const parent = img.parentElement;
-			const normalizedSrc = this._normalizeSrc(src);
 			for (const link of parent.querySelectorAll(':scope > a[href]')) {
 				if (!link.querySelector('img')) continue;
-				const href = link.getAttribute('href') || '';
-				if (normalizedSrc === this._normalizeSrc(href)) {
+				if (src === link.getAttribute('href')) {
 					img.remove();
 					break;
 				}
