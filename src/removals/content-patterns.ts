@@ -333,7 +333,7 @@ export function removeEyebrowLabel(mainContent: Element, debug: boolean, debugRe
 		current = current.parentElement;
 	}
 	const prev = current.previousElementSibling;
-	if (!prev) return;
+	if (!prev || prev.matches('table')) return;
 
 	const text = prev.textContent?.trim() || '';
 	const words = countWords(text);
@@ -1016,7 +1016,7 @@ export function removeByContentPattern(mainContent: Element, debug: boolean, url
 	const boilerplateElements = mainContent.querySelectorAll('p, div, span, section');
 	for (const el of boilerplateElements) {
 		if (!el.parentNode) continue;
-		if (el.closest('pre, code')) continue;
+		if (el.closest('pre, code, td, th')) continue;
 		const text = el.textContent?.trim() || '';
 		const words = countWords(text);
 		if (words > 50 || words < 1) continue;
